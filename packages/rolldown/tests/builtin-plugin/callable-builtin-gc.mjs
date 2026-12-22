@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout } from 'node:timers/promises';
 const { viteResolvePlugin } = await import(process.argv[2] ?? 'rolldown/experimental');
 
@@ -70,6 +71,18 @@ for (const { key, control, captured } of released) {
   assert.equal(control.deref(), undefined, `${key}: control owner retained`);
   assert.equal(captured.deref(), undefined, `${key}: callback owner retained`);
 }
+
+const storage = new AsyncLocalStorage();
+function releasedStore() {
+  const store = {};
+  storage.run(store, () => {
+    store.plugin = createPlugin({});
+  });
+  return new WeakRef(store);
+}
+const releasedStoreReference = releasedStore();
+await collect();
+assert.equal(releasedStoreReference.deref(), undefined, 'Async context store retained');
 
 function detachedHook() {
   const owner = { warnings: 0, subpaths: 0 };
