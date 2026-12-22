@@ -42,6 +42,15 @@ type CallableBuiltinPluginContext = {
   callbacks: Function[];
 };
 
+// `@rolldown/browser` has no `node:async_hooks`, so this must not be an import.
+const AsyncLocalStorage =
+  typeof process === 'object'
+    ? process.getBuiltinModule?.('node:async_hooks')?.AsyncLocalStorage
+    : undefined;
+const runInModuleContext: <R>(fn: () => R) => R = AsyncLocalStorage
+  ? AsyncLocalStorage.snapshot()
+  : (fn) => fn();
+
 // Ownership of the option callbacks. See https://github.com/rolldown/rolldown/issues/10887.
 //
 // The native plugin keeps each option callback in a ThreadsafeFunction. A ThreadsafeFunction
@@ -49,6 +58,11 @@ type CallableBuiltinPluginContext = {
 // the native plugin is released. So the native plugin gets a forwarder that holds only a
 // `WeakRef` to the callback. The real callbacks stay in `callbacks`. The JS plugin owns
 // `callbacks` through the hooks that are bound to the context.
+//
+// A ThreadsafeFunction also keeps the async context in which it was created. A store of an
+// `AsyncLocalStorage` can refer to the plugin, for example through a resolved Vite config. So
+// the native plugin is created in the context of this module. The callbacks never ran in the
+// captured context, so this does not change what they see.
 //
 // These three parts are necessary for the fix. Do not remove them:
 // - `callbacks` is the only strong reference that has the lifetime of the plugin. Without it,
@@ -86,7 +100,7 @@ export function makeBuiltinPluginCallable(
   }
   const context: CallableBuiltinPluginContext = {
     plugin,
-    native: new BindingCallableBuiltinPlugin(binding),
+    native: runInModuleContext(() => new BindingCallableBuiltinPlugin(binding)),
     callbacks,
   };
 
